@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import os
 import tempfile
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -32,10 +33,20 @@ def _ranges(idx_text: str, names: list[str]) -> list[tuple[int, int | None]]:
 def hrrr_wind_grid(when: datetime):
     """Return (lat, lon, u10, v10) arrays for the HRRR analysis nearest `when` (UTC)."""
     import eccodes
-    t = (when + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
-    url = f"{HRRR}/hrrr.{t:%Y%m%d}/conus/hrrr.t{t:%H}z.wrfsfcf00.grib2"
-    with urllib.request.urlopen(url + ".idx", timeout=60) as r:
-        idx = r.read().decode()
+    t0 = (when + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
+    idx = None
+    for dh in (0, -1, 1, -2, 2):  # a few analyses are missing from the archive
+        t = t0 + timedelta(hours=dh)
+        url = f"{HRRR}/hrrr.{t:%Y%m%d}/conus/hrrr.t{t:%H}z.wrfsfcf00.grib2"
+        try:
+            with urllib.request.urlopen(url + ".idx", timeout=60) as r:
+                idx = r.read().decode()
+            break
+        except urllib.error.HTTPError as ex:
+            if ex.code != 404:
+                raise
+    if idx is None:
+        raise FileNotFoundError(f"no HRRR analysis within 2 h of {when}")
     parts = []
     for start, end in _ranges(idx, ["UGRD:10 m above ground", "VGRD:10 m above ground"]):
         req = urllib.request.Request(url, headers={"Range": f"bytes={start}-{'' if end is None else end}"})
@@ -68,10 +79,14 @@ def hrrr_wind_grid(when: datetime):
 def wind_at(lat: float, lon: float, when: datetime) -> tuple[float, float]:
     """(speed m/s, direction the wind blows FROM in degrees) at the nearest HRRR grid point.
 
-    HRRR winds are grid-relative on its Lambert grid; over the Permian the rotation is a few
-    degrees, which is below the uncertainty that matters here and is ignored in v1.
+    HRRR winds are relative to its Lambert conformal grid (central meridian 97.5 W, standard
+    parallel 38.5 N). They are rotated to true north here: the angle is about 3 degrees over the
+    Permian but about 13 degrees over Los Angeles.
     """
     la, lo, u, v = hrrr_wind_grid(when)
     j, i = np.unravel_index(np.argmin((la - lat) ** 2 + ((lo - lon) * math.cos(math.radians(lat))) ** 2), la.shape)
-    uu, vv = float(u[j, i]), float(v[j, i])
+    ug, vg = float(u[j, i]), float(v[j, i])
+    alpha = math.sin(math.radians(38.5)) * math.radians(float(lo[j, i]) + 97.5)
+    uu = math.cos(alpha) * ug + math.sin(alpha) * vg
+    vv = -math.sin(alpha) * ug + math.cos(alpha) * vg
     return math.hypot(uu, vv), (math.degrees(math.atan2(-uu, -vv)) + 360) % 360

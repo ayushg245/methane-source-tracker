@@ -40,6 +40,18 @@ python scripts/scan_site.py --lat 31.7335 --lon -102.0421 --tile 14SKA \
     --start 2020-06-10 --end 2020-09-10 --half-size-m 1500 --out results/permian2020
 ```
 
+## Results so far
+
+- **Aliso Canyon, 2015 (California):** a plume starts at the leaking SS-25 well and runs
+  downwind on clear November 2015 days, and on no pre-leak date. The automatic check flags the
+  well on 1 of 6 clear leak dates, on none of 20 clean dates, and at 2% of control points.
+  Later winter dates are lost to surface change; see [docs/aliso-canyon-2015.md](docs/aliso-canyon-2015.md).
+- **Source candidates and tracing (Permian):** see [docs/source-tracing-2026-12-03.md](docs/source-tracing-2026-12-03.md).
+- **Detection limit:** small Permian leaks (1 to 4 t/h) are not detected; see
+  [docs/validation-2026-12-03.md](docs/validation-2026-12-03.md).
+
+![Aliso Canyon panels](results/aliso2015/panels.png)
+
 ## Data and credits
 
 - Contains modified Copernicus Sentinel data (free, full and open data policy).
