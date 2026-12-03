@@ -3,7 +3,7 @@ name = "methane-source-tracker"
 version = "0.0.1"
 description = "Detect U.S. oil and gas methane plumes in Sentinel-2 imagery and trace each to its likely source site"
 requires-python = ">=3.10"
-dependencies = ["numpy", "scipy", "rasterio", "pyproj", "matplotlib", "mgrs"]
+dependencies = ["numpy", "scipy", "rasterio", "pyproj", "matplotlib", "mgrs", "eccodes"]
 
 [project.optional-dependencies]
 dev = ["pytest"]

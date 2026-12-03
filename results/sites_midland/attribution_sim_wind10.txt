@@ -1,0 +1,5 @@
+reference sources with a matching detected site: 180; draws: 5
+simulated errors: wind direction +/-10 deg, plume position +/-60 m
+top-1 correct: 90%; true site in top 3: 99%
+baseline (site nearest plume centre): 38%
+flagged ambiguous (runner-up score > half the top): 27%

@@ -1,0 +1,7 @@
+reference plume origins in box: 390; candidate sites: 5270
+distance to nearest detected site | share of plume origins | share of random points
+<= 50 m | 27% | 2%
+<= 100 m | 48% | 9%
+<= 200 m | 62% | 31%
+<= 400 m | 86% | 70%
+median distance: plumes 103 m, random 286 m
