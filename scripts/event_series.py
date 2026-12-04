@@ -23,7 +23,7 @@ from pyproj import Transformer
 from scipy import ndimage
 
 from mst.detect import find_plume, robust_stats, site_plume
-from mst.retrieval import mbsp, mbmp, plume_score
+from mst.retrieval import mbsp, mbmp, plume_score, regression_background
 
 
 def doy_dist(a: date, b: date) -> int:
@@ -71,8 +71,9 @@ def main():
     p.add_argument("--event-end", required=True)
     p.add_argument("--overpass-hour", type=int, default=19, help="UTC hour of the HRRR analysis")
     p.add_argument("--wind", action="store_true", help="fetch HRRR wind for blind location")
-    p.add_argument("--ref-policy", choices=["season", "pre"], default="pre",
-                   help="season: clean dates near the same day of year; pre: the clean dates just before the event")
+    p.add_argument("--ref-policy", choices=["season", "pre", "regress"], default="pre",
+                   help="season: clean dates near the same day of year; pre: the clean dates just before the event; "
+                        "regress: regression on all clean dates (Ehret et al. 2022)")
     p.add_argument("--n-refs", type=int, default=4)
     p.add_argument("--out", required=True)
     a = p.parse_args()
@@ -82,6 +83,8 @@ def main():
     clean = [s for s in scenes if s["day"] < e0 or (s["day"] - e1).days > 14]
 
     def refs_for(s):
+        if a.ref_policy == "regress":
+            return [c for c in clean if c is not s and c["orbit"] == s["orbit"]]
         if a.ref_policy == "pre":
             pool = [c for c in clean if c is not s and c["orbit"] == s["orbit"] and c["day"] < e0]
             pool.sort(key=lambda c: abs((c["day"] - min(s["day"], e0)).days))
@@ -108,7 +111,10 @@ def main():
         refs = refs_for(s)
         if len(refs) < 2:
             continue
-        dr = mbmp(s["mbsp"], [r["mbsp"] for r in refs])
+        if a.ref_policy == "regress":
+            dr = regression_background(s["mbsp"], [r["mbsp"] for r in refs])
+        else:
+            dr = mbmp(s["mbsp"], [r["mbsp"] for r in refs])
         in_event = e0 <= s["day"] <= e1
         score = plume_score(dr, radius_px=15)
         rec = dict(day=s["day"].isoformat(), orbit=s["orbit"], in_event=int(in_event),

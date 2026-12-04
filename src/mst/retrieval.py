@@ -62,3 +62,29 @@ def plume_score(dr: np.ndarray, radius_px: int = 15) -> float:
     if bg.size < 100 or inner.size < 10:
         return float("nan")
     return float((inner.mean() - np.median(bg)) / (1.4826 * np.median(np.abs(bg - np.median(bg)))))
+
+
+def regression_background(target: np.ndarray, refs: list[np.ndarray], n_select: int = 6,
+                          ridge: float = 1e-3) -> np.ndarray:
+    """Predict a plume-free target map from reference maps by linear regression.
+
+    After Ehret et al. (2022): the target MBSP is modelled as an offset plus a weighted sum of the
+    `n_select` reference MBSPs most correlated with it, fitted over the whole window. A plume
+    covers a small share of the window, so the fit follows the surface (including seasonal change,
+    when references from several seasons are offered) and leaves the plume in the residual.
+    Returns target minus prediction.
+    """
+    ok = np.isfinite(target)
+    for r in refs:
+        ok &= np.isfinite(r)
+    y = target[ok]
+    R = np.stack([r[ok] for r in refs], axis=1)
+    corr = [abs(np.corrcoef(y, R[:, i])[0, 1]) for i in range(R.shape[1])]
+    sel = np.argsort(corr)[::-1][:n_select]
+    X = np.column_stack([np.ones(y.size), R[:, sel]])
+    A = X.T @ X + ridge * y.size * np.diag([0.0] + [1.0] * len(sel))
+    beta = np.linalg.solve(A, X.T @ y)
+    pred = np.full(target.shape, np.nan)
+    full = np.column_stack([np.ones(ok.sum()), R[:, sel]])
+    pred[ok] = full @ beta
+    return target - pred

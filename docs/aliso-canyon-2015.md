@@ -56,3 +56,24 @@ Settings sweep (k, touch radius in px): (2.0, 4) 1/6 leak dates, 0/20 clean, 2.0
   rather than search blindly.
 
 Data: Contains modified Copernicus Sentinel data 2015-2017. Wind: NOAA HRRR via AWS Open Data.
+
+## Update (Dec 4, 2026): regression background
+
+`regression_background` in `src/mst/retrieval.py` (after Ehret et al. 2022) models each date's
+MBSP map as an offset plus a weighted sum of the six most-correlated clean dates from either
+season (2015 dry season and the 2016-17 winter), and keeps the residual. Run with
+`--ref-policy regress`, same detector settings as above (`results/aliso2015/series_regression.csv`):
+
+| | Pre-leak median reference | Regression background |
+|---|---|---|
+| Leak dates flagged | 1 of 6 | 1 of 6 (Nov 11) |
+| Clean dates flagged | 0 of 20 | 0 of 20 |
+| Control points flagged | 2.0% | 1.7% |
+| Background noise on leak dates | baseline | 10 to 25% lower |
+| Nov 11 plume mask length | 350 m | 906 m |
+
+The November plumes stand out more clearly, but the December to February dates are still not
+recovered: Jan 20 is hazy, and on Dec 21 and 31 the strongest feature is a change at the well site
+itself, which is probably surface work on the site during the leak (not checked). The two clear
+November detections remain the result to cite. `results/aliso2015/background_comparison.png`
+shows both backgrounds side by side.
