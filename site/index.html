@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Methane Source Tracker</title>
+<meta name="description" content="Open-data tool that finds oil and gas methane plumes in Sentinel-2 imagery and traces them to the likely source site, with every result tested against independent data.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1d1b;--muted:#5d5d58;--line:#dedbd2;--card:#fff;--accent:#b2452b;--ok:#2f6b4f}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151514;--fg:#ecebe6;--muted:#a3a29b;--line:#34332f;--card:#1e1e1c;--accent:#e2805f;--ok:#7cc3a0}}
+:root[data-theme="dark"]{--bg:#151514;--fg:#ecebe6;--muted:#a3a29b;--line:#34332f;--card:#1e1e1c;--accent:#e2805f;--ok:#7cc3a0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:2rem;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:1.3rem;margin:48px 0 8px;padding-top:16px;border-top:1px solid var(--line)}
+p{margin:8px 0}
+.lede{color:var(--muted);max-width:68ch}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:24px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.stat b{display:block;font-size:1.6rem;color:var(--accent)}
+.stat span{color:var(--muted);font-size:.9rem}
+figure{margin:16px 0}
+figure img{width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+figcaption{color:var(--muted);font-size:.88rem;margin-top:6px}
+table{border-collapse:collapse;width:100%;font-size:.95rem;margin:12px 0;display:block;overflow-x:auto}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:600}
+#map{height:420px;border-radius:10px;border:1px solid var(--line);margin:16px 0}
+.limits li{margin:4px 0}
+footer{margin-top:56px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:16px}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<h1>Methane Source Tracker</h1>
+<p class="lede">An open-data tool that looks for methane plumes from U.S. oil and gas sites in free Sentinel-2 satellite images, then traces each plume back upwind to the site it most likely came from. Every number on this page comes from a test against independent data, including where the tool fails.</p>
+
+<div class="stats">
+  <div class="stat"><b>0 of 20</b><span>days flagged at the Aliso Canyon well when it was not leaking</span></div>
+  <div class="stat"><b>78%</b><span>right source site in simulated tracing at realistic wind error (nearest-site baseline: 38%)</span></div>
+  <div class="stat"><b>48% vs 9%</b><span>airborne-measured sources that sit on a site the tool found, vs random points</span></div>
+  <div class="stat"><b>$0</b><span>data and compute cost: public Sentinel-2 and NOAA archives only</span></div>
+</div>
+
+<h2>How it works</h2>
+<ol>
+  <li><b>Retrieve:</b> methane absorbs light in Sentinel-2's band 12 (2.2 µm) far more than in band 11 (1.6 µm). Comparing the two bands, and each date with plume-free dates, leaves a map where methane shows as a dimming (Varon et al. 2021; Ehret et al. 2022).</li>
+  <li><b>Find candidate sites:</b> well pads and compressor stations are picked out of the same imagery as compact, bright, unvegetated patches, so no outside site list is needed.</li>
+  <li><b>Check each site:</b> a site is flagged when a dimming that touches it runs downwind of it, using NOAA HRRR wind at the time of the image.</li>
+  <li><b>Trace:</b> for a plume, every site near its upwind end is scored by distance and by angle off the wind, giving a ranked list with relative confidence.</li>
+</ol>
+
+<div id="map" role="img" aria-label="Map of test sites"></div>
+
+<h2>Aliso Canyon, California, 2015</h2>
+<p>The SS-25 gas storage well leaked from October 23, 2015 until it was sealed on February 18, 2016. On clear November days a plume about 1 km long starts at the well and runs downwind. Nothing like it shows on any day before the leak.</p>
+<figure><img src="img/aliso2015.png" alt="Four methane maps around the SS-25 well, one before and three during the leak" loading="lazy">
+<figcaption>Red is band-12 dimming. Black cross: the well. Gold: the automatic plume mask. Arrow: HRRR wind.</figcaption></figure>
+<table>
+<tr><th></th><th>Clear dates</th><th>Flagged at the well</th></tr>
+<tr><td>During the leak</td><td>6</td><td>1 (Nov 11, 2015)</td></tr>
+<tr><td>Before the leak or after sealing</td><td>20</td><td>0</td></tr>
+<tr><td>159 control points, all dates</td><td>26 dates</td><td>1.7% to 2.0%</td></tr>
+</table>
+<p>From late December on, winter haze and changes at the well site itself drown out the plume, with either background method.</p>
+
+<h2>Permian Basin, Texas</h2>
+<p><b>A known 2020 event.</b> At a site reported by Ehret et al. (2022), with no emissions before July 9, 2020, the maps show narrow dimming streaks starting at the site on several clear days from July 11 onward. This is a visual check.</p>
+<figure><img src="img/permian2020.png" alt="Methane maps at the 2020 Permian site, June to September 2020" loading="lazy"></figure>
+<p><b>Sites found in the imagery.</b> In a 50 × 40 km area north of Midland the tool found 5,270 candidate sites (orange dots on the map). Of 390 sources measured from aircraft by Carbon Mapper in the area, 48% lie within 100 m of one, against 9% of random points.</p>
+<figure><img src="img/midland_sites.png" alt="Detected sites outlined in yellow on a Sentinel-2 image" loading="lazy"></figure>
+<p><b>Tracing in simulation.</b> Plumes were simulated drifting downwind from real sites, with real HRRR wind and added errors, and traced back among all 5,270 sites.</p>
+<table>
+<tr><th>Wind direction error</th><th>Right site first</th><th>Right site in top 3</th><th>Nearest-site baseline</th></tr>
+<tr><td>±10°</td><td>90%</td><td>99%</td><td>38%</td></tr>
+<tr><td>±20°</td><td>78%</td><td>95%</td><td>38%</td></tr>
+<tr><td>±30°</td><td>67%</td><td>88%</td><td>38%</td></tr>
+</table>
+
+<h2>Limits</h2>
+<ul class="limits">
+  <li>Sentinel-2 does not detect leaks of 1 to 4 tonnes per hour here: at 108 such airborne-measured Permian plumes it did no better than chance. It is for large leaks.</li>
+  <li>Tracing accuracy so far is from simulation on real site layouts, not from traced real plumes.</li>
+  <li>Half of measured sources are not on a detected site; small pads are missed. Public well records would close most of that gap and add operator names.</li>
+  <li>Hyperspectral data (NASA EMIT) is planned after the first release, for smaller leaks.</li>
+</ul>
+
+<footer>
+<p>Code: MIT licence. Contains modified Copernicus Sentinel data 2015–2021. Wind: NOAA HRRR via AWS Open Data. Validation data by Carbon Mapper, used non-commercially; raw Carbon Mapper records are not republished here. Built by Ayush, with AI assistance (Claude) on code and analysis.</p>
+<p>References: Varon et al. (2021), Atmos. Meas. Tech. 14, 2771–2785. Ehret et al. (2022), Environ. Sci. Technol.</p>
+</footer>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const map = L.map('map', {scrollWheelZoom:false}).setView([33.1,-110.3], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:17, attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+L.marker([34.315088,-118.564081]).addTo(map).bindPopup('<b>Aliso Canyon SS-25 well</b><br>Leak Oct 2015 to Feb 2016');
+L.marker([31.7335,-102.0421]).addTo(map).bindPopup('<b>Permian 2020 event</b><br>Ehret et al. (2022)');
+L.rectangle([[31.55,-102.15],[32.0,-101.8]], {color:'#b2452b', weight:1, fill:false}).addTo(map).bindPopup('Site-finding test area');
+fetch('sites_midland.json').then(r => r.json()).then(sites => {
+  const layer = L.layerGroup(sites.map(([la,lo,a]) => L.circleMarker([la,lo], {radius:2, color:'#e07a1f', weight:0, fillOpacity:.8}).bindPopup(`Detected site, ${a.toLocaleString()} m²`)));
+  map.on('zoomend', () => { map.getZoom() >= 10 ? layer.addTo(map) : layer.remove(); });
+}).catch(() => {});
+</script>
+</body>
+</html>

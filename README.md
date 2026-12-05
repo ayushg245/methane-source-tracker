@@ -42,6 +42,9 @@ python scripts/scan_site.py --lat 31.7335 --lon -102.0421 --tile 14SKA \
 
 ## Results so far
 
+A one-page summary of all results, with a map, is in [site/index.html](site/index.html) (static; open it locally or serve the `site/` folder).
+
+
 - **Aliso Canyon, 2015 (California):** a plume starts at the leaking SS-25 well and runs
   downwind on clear November 2015 days, and on no pre-leak date. The automatic check flags the
   well on 1 of 6 clear leak dates, on none of 20 clean dates, and at 2% of control points.
