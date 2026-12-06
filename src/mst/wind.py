@@ -29,6 +29,21 @@ def _ranges(idx_text: str, names: list[str]) -> list[tuple[int, int | None]]:
     return out
 
 
+def _get(req, timeout, tries=4):
+    """urlopen().read() with a few retries on dropped connections (not on HTTP errors)."""
+    import time
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            if i == tries - 1:
+                raise
+            time.sleep(2 * (i + 1))
+
+
 @lru_cache(maxsize=64)
 def hrrr_wind_grid(when: datetime):
     """Return (lat, lon, u10, v10) arrays for the HRRR analysis nearest `when` (UTC)."""
@@ -39,8 +54,7 @@ def hrrr_wind_grid(when: datetime):
         t = t0 + timedelta(hours=dh)
         url = f"{HRRR}/hrrr.{t:%Y%m%d}/conus/hrrr.t{t:%H}z.wrfsfcf00.grib2"
         try:
-            with urllib.request.urlopen(url + ".idx", timeout=60) as r:
-                idx = r.read().decode()
+            idx = _get(url + ".idx", 60).decode()
             break
         except urllib.error.HTTPError as ex:
             if ex.code != 404:
@@ -50,8 +64,7 @@ def hrrr_wind_grid(when: datetime):
     parts = []
     for start, end in _ranges(idx, ["UGRD:10 m above ground", "VGRD:10 m above ground"]):
         req = urllib.request.Request(url, headers={"Range": f"bytes={start}-{'' if end is None else end}"})
-        with urllib.request.urlopen(req, timeout=120) as r:
-            parts.append(r.read())
+        parts.append(_get(req, 120))
     fields = {}
     with tempfile.NamedTemporaryFile(suffix=".grib2", delete=False) as f:
         f.write(b"".join(parts))

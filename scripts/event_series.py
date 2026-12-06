@@ -31,14 +31,14 @@ def doy_dist(a: date, b: date) -> int:
     return min(d, 365 - d)
 
 
-def load(stack):
+def load(stack, blue_max=0.2):
     out = []
     for f in sorted(glob.glob(f"{stack}/*.npz")):
         z = np.load(f)
         name = os.path.basename(f)[:-4]
         d, orbit = name.split("_")
         b02, b11, b12 = z["B02"], z["B11"], z["B12"]
-        ok = np.isfinite(b11) & np.isfinite(b12) & (b02 < 0.2)
+        ok = np.isfinite(b11) & np.isfinite(b12) & (b02 < blue_max)
         if ok.mean() < 0.85:
             continue
         out.append(dict(day=date.fromisoformat(d), orbit=orbit, mbsp=mbsp(b11, b12, ok),
@@ -75,11 +75,14 @@ def main():
                    help="season: clean dates near the same day of year; pre: the clean dates just before the event; "
                         "regress: regression on all clean dates (Ehret et al. 2022)")
     p.add_argument("--n-refs", type=int, default=4)
+    p.add_argument("--blue-max", type=float, default=0.2,
+                   help="cloud test: top-of-atmosphere blue (B02) above this counts as cloud; bright desert "
+                        "soil in summer needs about 0.3")
     p.add_argument("--out", required=True)
     a = p.parse_args()
     os.makedirs(a.out, exist_ok=True)
     e0, e1 = date.fromisoformat(a.event_start), date.fromisoformat(a.event_end)
-    scenes = load(a.stack)
+    scenes = load(a.stack, a.blue_max)
     clean = [s for s in scenes if s["day"] < e0 or (s["day"] - e1).days > 14]
 
     def refs_for(s):
