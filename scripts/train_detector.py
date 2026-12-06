@@ -20,6 +20,7 @@ from multiprocessing import Pool
 
 import numpy as np
 import torch
+from scipy import ndimage
 from torch import nn
 
 from mst.cnn import PlumeNet
@@ -51,6 +52,21 @@ def residuals_for_site(files):
     return out
 
 
+def place_template(tpl, r0, c0, rng, wind_sd):
+    """Move a canonical template's source to (r0, c0), with a random turn for wind error and a
+    random mirror (both leave the 'plume starts here and runs downwind' meaning intact)."""
+    t = tpl[:, ::-1] if rng.uniform() < 0.5 else tpl
+    ang = float(np.clip(rng.normal(0, wind_sd), -2.3 * wind_sd, 2.3 * wind_sd))
+    big = np.zeros((PATCH * 3, PATCH * 3))
+    br, bc = PATCH + SRC_ROW, PATCH + SRC_COL
+    big[PATCH:2 * PATCH, PATCH:2 * PATCH] = t
+    big = ndimage.rotate(big, ang, reshape=False, order=1)  # rotates about the canvas centre
+    big = ndimage.shift(big, (1.5 * PATCH - br, 1.5 * PATCH - bc), order=1)  # source to centre
+    top, left = int(round(1.5 * PATCH - r0)), int(round(1.5 * PATCH - c0))
+    out = np.clip(big[top:top + PATCH, left:left + PATCH], 0, None)
+    return out / (out.max() + 1e-12)
+
+
 def make_sample(args):
     resid, seed, amp_range, cfg = args
     rng = np.random.default_rng(seed)
@@ -80,6 +96,11 @@ def make_sample(args):
         else:
             r0 = SRC_ROW + rng.uniform(-4, 10)
             c0 = SRC_COL + rng.choice([-1, 1]) * rng.uniform(cfg["gap"], cfg["gap"] + 12)
+        tpls = cfg.get("templates")
+        if tpls is not None and rng.uniform() < cfg["template_frac"]:
+            field = place_template(tpls[rng.integers(len(tpls))], r0, c0, rng, cfg["wind_sd"])
+            p = p - amp * field
+            return normalise(p), label, amp, kind
         field = plume_field(rng, r0=r0, c0=c0, length_px=rng.uniform(10, 50),
                             spread=rng.uniform(cfg["spread_min"], 0.25),
                             sigma0=rng.uniform(cfg["sigma0_min"], 1.0 if cfg["sigma0_min"] >= 1 else 1.5),
@@ -120,6 +141,10 @@ def main():
     p.add_argument("--gap", type=float, default=6, help="negatives: other sources at least this many px away")
     p.add_argument("--sigma0-min", type=float, default=1.0, help="narrowest plume width at the source (px)")
     p.add_argument("--spread-min", type=float, default=0.05)
+    p.add_argument("--templates", help="npz from build_templates.py: real plume shapes")
+    p.add_argument("--template-frac", type=float, default=0.5, help="share of planted plumes drawn from templates")
+    p.add_argument("--holdout-lon", type=float, default=-103.0,
+                   help="templates west of this longitude train, east of it are kept for testing")
     p.add_argument("--wind-sd", type=float, default=15, help="simulated wind-direction error (deg, sd)")
     a = p.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -142,8 +167,15 @@ def main():
 
     amp = (a.amp_min, a.amp_max)
     cfg = dict(tol=a.tol, gap=a.gap, sigma0_min=a.sigma0_min, spread_min=a.spread_min, wind_sd=a.wind_sd)
+    cfg_va = dict(cfg)
+    if a.templates:
+        z = np.load(a.templates)
+        west = z["lon"] < a.holdout_lon
+        cfg.update(templates=z["templates"][west], template_frac=a.template_frac)
+        cfg_va.update(templates=z["templates"][~west], template_frac=a.template_frac)
+        print(f"templates: {west.sum()} train (west of {a.holdout_lon}), {(~west).sum()} held out", flush=True)
     Xtr, ytr, _, _ = build(tr, a.n_train, 2, amp, cfg)
-    Xva, yva, ava, kva = build(va, a.n_val, 3, amp, cfg)
+    Xva, yva, ava, kva = build(va, a.n_val, 3, amp, cfg_va)
     print("samples", Xtr.shape, Xva.shape, flush=True)
 
     model = PlumeNet()
@@ -180,7 +212,7 @@ def main():
     thr = float(np.quantile(neg, 0.99))
     rule = rule_flags(Xva)
     bins = [0.01, 0.02, 0.04, 0.08, 0.12]
-    rep = {"threshold_1pct": thr, "config": cfg, "n_val": int(len(yva)), "val_sites": val_sites, "bins": []}
+    rep = {"threshold_1pct": thr, "config": {k: v for k, v in cfg.items() if k != "templates"}, "n_val": int(len(yva)), "val_sites": val_sites, "bins": []}
     for lo, hi in zip(bins[:-1], bins[1:]):
         m = (yva == 1) & (ava >= lo) & (ava < hi)
         rep["bins"].append({"amp": [lo, hi], "n": int(m.sum()), "cnn": float(np.mean(pv[m] > thr)),
