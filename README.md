@@ -42,7 +42,7 @@ python scripts/scan_site.py --lat 31.7335 --lon -102.0421 --tile 14SKA \
 
 ## Results so far
 
-A one-page summary of all results, with a map, is in [site/index.html](site/index.html) (static; open it locally or serve the `site/` folder).
+A one-page summary of all results, with a map, is in https://ayushg245.github.io/methane-source-tracker/ (source in `docs/`).
 
 
 - **Aliso Canyon, 2015 (California):** a plume starts at the leaking SS-25 well and runs
