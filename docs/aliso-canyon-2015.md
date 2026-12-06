@@ -77,3 +77,14 @@ recovered: Jan 20 is hazy, and on Dec 21 and 31 the strongest feature is a chang
 itself, which is probably surface work on the site during the leak (not checked). The two clear
 November detections remain the result to cite. `results/aliso2015/background_comparison.png`
 shows both backgrounds side by side.
+
+## Update, December 6: trained detector
+
+A small neural network trained on simulated plumes planted in real Sentinel-2 maps from other
+places (never Aliso Canyon) now does the site check. At a threshold set for 1% false alarms on
+held-out synthetic data, it flags the well on 3 of the 6 clear leak dates (November 11 and 21,
+clearly; December 21, faintly), on none of the 20 clean dates, and at about 1% of control points.
+The result is the same with the pre-leak and the regression background. Scores per date:
+`results/aliso2015/cnn_eval_regression.csv` and `cnn_eval_preleak.csv`.
+
+![Detector view](../results/aliso2015/cnn_patches.png)

@@ -36,20 +36,20 @@ a{color:var(--accent)}
 <body>
 <main>
 <h1>Methane Source Tracker</h1>
-<p class="lede">An open-data tool that looks for methane plumes from U.S. oil and gas sites in free Sentinel-2 satellite images, then traces each plume back upwind to the site it most likely came from. Every number on this page comes from a test against independent data, including where the tool fails.</p>
+<p class="lede">An open-data tool that looks for methane plumes from U.S. oil and gas sites in free Sentinel-2 satellite images, then traces each plume back upwind to the site it most likely came from. Every number on this page comes from a test against independent data, including where the tool fails. It uses only public Sentinel-2 and NOAA archives, at no data cost.</p>
 
 <div class="stats">
-  <div class="stat"><b>0 of 20</b><span>days flagged at the Aliso Canyon well when it was not leaking</span></div>
+  <div class="stat"><b>3 of 6</b><span>clear leak days flagged at the Aliso Canyon well by the trained detector (earlier rule-based check: 1)</span></div>
+  <div class="stat"><b>1 of 94</b><span>clear non-leak days flagged at the two known leak sites</span></div>
   <div class="stat"><b>78%</b><span>right source site in simulated tracing at realistic wind error (nearest-site baseline: 38%)</span></div>
   <div class="stat"><b>48% vs 9%</b><span>airborne-measured sources that sit on a site the tool found, vs random points</span></div>
-  <div class="stat"><b>$0</b><span>data and compute cost: public Sentinel-2 and NOAA archives only</span></div>
 </div>
 
 <h2>How it works</h2>
 <ol>
   <li><b>Retrieve:</b> methane absorbs light in Sentinel-2's band 12 (2.2 µm) far more than in band 11 (1.6 µm). Comparing the two bands, and each date with plume-free dates, leaves a map where methane shows as a dimming (Varon et al. 2021; Ehret et al. 2022).</li>
   <li><b>Find candidate sites:</b> well pads and compressor stations are picked out of the same imagery as compact, bright, unvegetated patches, so no outside site list is needed.</li>
-  <li><b>Check each site:</b> a site is flagged when a dimming that touches it runs downwind of it, using NOAA HRRR wind at the time of the image.</li>
+  <li><b>Check each site:</b> the map around a site is turned so the NOAA HRRR wind at image time blows straight down, and a small neural network trained on simulated plumes judges whether a plume starts at the site and runs downwind (details below).</li>
   <li><b>Trace:</b> for a plume, every site near its upwind end is scored by distance and by angle off the wind, giving a ranked list with relative confidence.</li>
 </ol>
 
@@ -60,16 +60,20 @@ a{color:var(--accent)}
 <figure><img src="img/aliso2015.png" alt="Four methane maps around the SS-25 well, one before and three during the leak" loading="lazy">
 <figcaption>Red is band-12 dimming. Black cross: the well. Gold: the automatic plume mask. Arrow: HRRR wind.</figcaption></figure>
 <table>
-<tr><th></th><th>Clear dates</th><th>Flagged at the well</th></tr>
-<tr><td>During the leak</td><td>6</td><td>1 (Nov 11, 2015)</td></tr>
-<tr><td>Before the leak or after sealing</td><td>20</td><td>0</td></tr>
-<tr><td>159 control points, all dates</td><td>26 dates</td><td>1.7% to 2.0%</td></tr>
+<tr><th></th><th>Clear dates</th><th>Trained detector</th><th>Rule-based check</th></tr>
+<tr><td>During the leak</td><td>6</td><td>3 (Nov 11, Nov 21, Dec 21)</td><td>1 (Nov 11)</td></tr>
+<tr><td>Before the leak or after sealing</td><td>20</td><td>0</td><td>0</td></tr>
+<tr><td>Control points 800 m or more from the well</td><td>26 dates</td><td>about 1%</td><td>1.7% to 2.0%</td></tr>
 </table>
+<figure><img src="img/aliso2015_detector.png" alt="Six wind-aligned methane maps at the SS-25 well during the leak, with detector scores" loading="lazy">
+<figcaption>What the detector sees: each map is turned so the wind blows down, with the well at the triangle. Nov 11 and Nov 21 are clear plumes; Dec 21 is faint. The detector never saw Aliso Canyon in training.</figcaption></figure>
 <p>From late December on, winter haze and changes at the well site itself drown out the plume, with either background method.</p>
 
 <h2>Permian Basin, Texas</h2>
-<p><b>A known 2020 event.</b> At a site reported by Ehret et al. (2022), with no emissions before July 9, 2020, the maps show narrow dimming streaks starting at the site on several clear days from July 11 onward. This is a visual check.</p>
+<p><b>A known 2020 event.</b> At a site reported by Ehret et al. (2022), with no emissions before July 9, 2020, the maps show narrow dimming streaks near the site on several clear days from July 11 onward.</p>
 <figure><img src="img/permian2020.png" alt="Methane maps at the 2020 Permian site, June to September 2020" loading="lazy"></figure>
+<p>The automatic check does much worse here: it flags 1 of 12 clear days between July 9 and September 7, 2020 (July 14), and 1 of 74 clear days outside that window. The streaks are thinner than the simulated plumes the detector learned from, and most appear to start roughly 100 m from the coordinates used for the site, outside the 40 m the detector allows. Searching a wider area around the site finds more leak days but raises false alarms to about 15%, so that is not used. Snapping each site to a well pad found in the imagery is the next fix.</p>
+<figure><img src="img/permian2020_detector.png" alt="Wind-aligned methane maps at the 2020 Permian site with detector scores" loading="lazy"></figure>
 <p><b>Sites found in the imagery.</b> In a 50 × 40 km area north of Midland the tool found 5,270 candidate sites (orange dots on the map). Of 390 sources measured from aircraft by Carbon Mapper in the area, 48% lie within 100 m of one, against 9% of random points.</p>
 <figure><img src="img/midland_sites.png" alt="Detected sites outlined in yellow on a Sentinel-2 image" loading="lazy"></figure>
 <p><b>Tracing in simulation.</b> Plumes were simulated drifting downwind from real sites, with real HRRR wind and added errors, and traced back among all 5,270 sites.</p>
@@ -80,10 +84,22 @@ a{color:var(--accent)}
 <tr><td>±30°</td><td>67%</td><td>88%</td><td>38%</td></tr>
 </table>
 
+<h2>The trained detector</h2>
+<p>Real leaks with known dates are too few to train on, so the detector learns from simulated plumes planted in real images: 372 cloud-free Sentinel-2 maps from 40 random locations in the Midland and Delaware basins and in Kern and Ventura counties, California (2021–2022). It also learns to reject plumes that start somewhere else and drift past the site. It was tested on 10 locations held out from training, at a threshold set for 1% false alarms on plume-free maps.</p>
+<table>
+<tr><th>Plume strength (peak dimming in band 12)</th><th>Trained detector</th><th>Rule-based check</th></tr>
+<tr><td>1–2%</td><td>21%</td><td>5%</td></tr>
+<tr><td>2–4%</td><td>55%</td><td>17%</td></tr>
+<tr><td>4–8%</td><td>80%</td><td>40%</td></tr>
+<tr><td>8–12%</td><td>90%</td><td>56%</td></tr>
+<tr><td>False alarms (no plume, or a plume from elsewhere)</td><td>about 1%</td><td>2% to 4%</td></tr>
+</table>
+
 <h2>Limits</h2>
 <ul class="limits">
   <li>Sentinel-2 does not detect leaks of 1 to 4 tonnes per hour here: at 108 such airborne-measured Permian plumes it did no better than chance. It is for large leaks.</li>
   <li>Tracing accuracy so far is from simulation on real site layouts, not from traced real plumes.</li>
+  <li>Real-world detection has been measured at two leak sites only, with 18 clear leak days in all. More known events are needed before quoting one detection rate.</li>
   <li>Half of measured sources are not on a detected site; small pads are missed. Public well records would close most of that gap and add operator names.</li>
   <li>Hyperspectral data (NASA EMIT) is planned after the first release, for smaller leaks.</li>
 </ul>

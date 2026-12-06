@@ -5,8 +5,8 @@ estimates how much methane each is releasing, and names the facility it most lik
 with a confidence score. Every attribution is checked against independent plume catalogs
 (Carbon Mapper, UNEP MARS) so the tool reports a measured accuracy, not just a map.
 
-Status: early prototype. The retrieval step works; detection, quantification, source tracing and
-the public map are next. See [docs/PLAN.md](docs/PLAN.md) for the full build plan.
+Status: early prototype. Retrieval, site finding, a trained plume detector and simulated source
+tracing work and are measured below; quantification and EMIT support are next. See [docs/PLAN.md](docs/PLAN.md) for the full build plan.
 
 ## How it works
 
@@ -15,8 +15,10 @@ the public map are next. See [docs/PLAN.md](docs/PLAN.md) for the full build pla
 2. **Retrieval:** methane absorbs in band 12 but barely in band 11. The multi-band single-pass ratio
    `(c*B12 - B11)/B11` drops where methane dims band 12. Subtracting the same ratio from earlier
    clear passes removes surface features (multi-band multi-pass, Varon et al. 2021).
-3. **Detection:** plume masks from the retrieval map, then a segmentation model trained on
-   confirmed plumes to reject false alarms (planned).
+3. **Detection:** each candidate site's map is rotated so the HRRR wind blows down the image, and a
+   small CNN (`mst.cnn`) judges whether a plume starts at the site. It is trained on simulated plumes
+   planted in real Sentinel-2 maps (`mst.simplume`, `scripts/train_detector.py`); weights and the
+   validation report are in `models/`.
 4. **Quantification:** integrated mass enhancement times effective wind speed from NOAA HRRR (planned).
 5. **Source tracing:** find the plume's upwind origin and score nearby wells and facilities from
    public state and EPA records by distance, alignment with the wind, activity and history (planned).
@@ -45,15 +47,33 @@ python scripts/scan_site.py --lat 31.7335 --lon -102.0421 --tile 14SKA \
 A one-page summary of all results, with a map, is in https://ayushg245.github.io/methane-source-tracker/ (source in `docs/`).
 
 
+- **Trained detector (synthetic test, 10 held-out locations, 1% false alarms):** finds 21% / 55% /
+  80% / 90% of plumes with peak band-12 dimming of 1-2% / 2-4% / 4-8% / 8-12%, against 5% / 17% /
+  40% / 56% for the earlier rule-based check, which also had 2-4% false alarms.
 - **Aliso Canyon, 2015 (California):** a plume starts at the leaking SS-25 well and runs
-  downwind on clear November 2015 days, and on no pre-leak date. The automatic check flags the
-  well on 1 of 6 clear leak dates, on none of 20 clean dates, and at 2% of control points.
-  Later winter dates are lost to surface change; see [docs/aliso-canyon-2015.md](docs/aliso-canyon-2015.md).
+  downwind on clear November 2015 days, and on no pre-leak date. The trained detector flags the
+  well on 3 of 6 clear leak dates (rule-based check: 1), on none of 20 clean dates, and at about 1%
+  of control points. Later winter dates are lost to surface change; see
+  [docs/aliso-canyon-2015.md](docs/aliso-canyon-2015.md).
+- **Permian 2020 event:** the detector flags 1 of 12 clear leak dates and 1 of 74 other dates.
+  The streaks are thin and appear to start about 100 m from the site coordinates used; snapping
+  sites to detected well pads is the next fix. See `results/permian2020/`.
 - **Source candidates and tracing (Permian):** see [docs/source-tracing-2026-12-03.md](docs/source-tracing-2026-12-03.md).
 - **Detection limit:** small Permian leaks (1 to 4 t/h) are not detected; see
   [docs/validation-2026-12-03.md](docs/validation-2026-12-03.md).
 
 ![Aliso Canyon panels](results/aliso2015/panels.png)
+
+![Detector view of Aliso Canyon leak days](results/aliso2015/cnn_patches.png)
+
+Reproduce the detector (needs `pip install -e .[ml]`):
+
+```
+python scripts/fetch_backgrounds.py --out data/bg
+python scripts/train_detector.py --bg data/bg --out models/run --n-train 60000 --n-val 12000 --epochs 8
+python scripts/eval_event.py --maps <event_series out>/mbmp_maps.npz --series <...>/series.csv \
+    --model models/plumenet-v1.pt --report models/plumenet-v1-report.json --out eval.csv
+```
 
 ## Data and credits
 

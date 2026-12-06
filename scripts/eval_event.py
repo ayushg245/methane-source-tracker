@@ -24,6 +24,11 @@ def main():
     p.add_argument("--model", required=True)
     p.add_argument("--report", required=True, help="report.json from training (gives the threshold)")
     p.add_argument("--pixel-m", type=float, default=20.0)
+    p.add_argument("--search-px", type=int, default=0,
+                   help="also score points within this many pixels of each site and control point and keep "
+                        "the highest (a site's listed coordinates can be ~100 m off)")
+    p.add_argument("--wind-jitter", type=float, default=0.0,
+                   help="also try the wind direction +/- this many degrees and keep the highest")
     p.add_argument("--out", required=True)
     a = p.parse_args()
     thr = json.load(open(a.report))["threshold_1pct"]
@@ -42,16 +47,20 @@ def main():
         controls = [(r_, c_) for r_ in grid for c_ in grid
                     if math.hypot(r_ - row, c_ - col) * a.pixel_m >= 800]
         wdir = float(rec["wind_from"])
+        offs = [(dr_, dc_) for dr_ in range(-a.search_px, a.search_px + 1, 2)
+                for dc_ in range(-a.search_px, a.search_px + 1, 2)
+                if dr_ * dr_ + dc_ * dc_ <= a.search_px ** 2] or [(0, 0)]
+        winds = [wdir] if not a.wind_jitter else [wdir - a.wind_jitter, wdir, wdir + a.wind_jitter]
         pts = [(row, col)] + controls
-        patches, keep = [], []
+        best = []
         for r_, c_ in pts:
-            q = canonical_patch(dr, r_, c_, wdir)
-            if q is not None:
-                patches.append(normalise(q))
-                keep.append((r_, c_))
-        if not patches or keep[0] != (row, col):
+            patches = [q for dr_, dc_ in offs for w_ in winds
+                       if (q := canonical_patch(dr, r_ + dr_, c_ + dc_, w_)) is not None]
+            best.append(float(score(model, np.stack([normalise(q) for q in patches])).max()) if patches else np.nan)
+        pr = np.array(best)
+        if not np.isfinite(pr[0]):
             continue
-        pr = score(model, np.stack(patches))
+        pr = np.concatenate([pr[:1], pr[1:][np.isfinite(pr[1:])]])
         out.append(dict(day=day, in_event=int(rec["in_event"]), wind_from=wdir,
                         p_source=round(float(pr[0]), 3), flag=int(pr[0] > thr),
                         control_flag_rate=round(float(np.mean(pr[1:] > thr)), 3),

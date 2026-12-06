@@ -52,7 +52,7 @@ def residuals_for_site(files):
 
 
 def make_sample(args):
-    resid, seed, amp_range = args
+    resid, seed, amp_range, cfg = args
     rng = np.random.default_rng(seed)
     h, w = resid.shape
     half = 50
@@ -70,25 +70,29 @@ def make_sample(args):
     label = 0
     if kind != "clean":
         if kind == "pos":
-            r0 = SRC_ROW + rng.uniform(-2, 2)
-            c0 = SRC_COL + rng.uniform(-2, 2)
+            # source anywhere within `tol` px of the candidate point (listed coordinates are inexact)
+            rad, th = cfg["tol"] * np.sqrt(rng.uniform()), rng.uniform(0, 2 * np.pi)
+            r0, c0 = SRC_ROW + rad * np.cos(th), SRC_COL + rad * np.sin(th)
             label = 1
-        elif kind == "upwind":
-            r0 = SRC_ROW - rng.uniform(6, 20)
+        elif kind == "upwind":  # a plume from further upwind that drifts over the candidate point
+            r0 = SRC_ROW - rng.uniform(cfg["gap"], cfg["gap"] + 14)
             c0 = SRC_COL + rng.uniform(-2, 2)
         else:
             r0 = SRC_ROW + rng.uniform(-4, 10)
-            c0 = SRC_COL + rng.choice([-1, 1]) * rng.uniform(6, 18)
-        field = plume_field(rng, r0=r0, c0=c0, length_px=rng.uniform(10, 50), spread=rng.uniform(0.05, 0.25),
+            c0 = SRC_COL + rng.choice([-1, 1]) * rng.uniform(cfg["gap"], cfg["gap"] + 12)
+        field = plume_field(rng, r0=r0, c0=c0, length_px=rng.uniform(10, 50),
+                            spread=rng.uniform(cfg["spread_min"], 0.25),
+                            sigma0=rng.uniform(cfg["sigma0_min"], 1.0 if cfg["sigma0_min"] >= 1 else 1.5),
                             meander=rng.uniform(0.2, 1.0), patchiness=rng.uniform(0.2, 0.8),
-                            angle_deg=float(np.clip(rng.normal(0, 15), -35, 35)))
+                            angle_deg=float(np.clip(rng.normal(0, cfg["wind_sd"]), -2.3 * cfg["wind_sd"],
+                                                    2.3 * cfg["wind_sd"])))
         p = p - amp * field
     return normalise(p), label, amp if kind != "clean" else 0.0, kind
 
 
-def build(maps, n, seed, amp_range, workers=4):
+def build(maps, n, seed, amp_range, cfg, workers=4):
     rng = np.random.default_rng(seed)
-    args = [(maps[rng.integers(len(maps))], int(rng.integers(1 << 31)), amp_range) for _ in range(n)]
+    args = [(maps[rng.integers(len(maps))], int(rng.integers(1 << 31)), amp_range, cfg) for _ in range(n)]
     with Pool(workers) as pool:
         res = [r for r in pool.map(make_sample, args, chunksize=256) if r is not None]
     X = np.stack([r[0] for r in res])
@@ -112,6 +116,11 @@ def main():
     p.add_argument("--amp-min", type=float, default=0.01)
     p.add_argument("--amp-max", type=float, default=0.12)
     p.add_argument("--val-frac", type=float, default=0.25)
+    p.add_argument("--tol", type=float, default=2, help="positives: source within this many px of the point")
+    p.add_argument("--gap", type=float, default=6, help="negatives: other sources at least this many px away")
+    p.add_argument("--sigma0-min", type=float, default=1.0, help="narrowest plume width at the source (px)")
+    p.add_argument("--spread-min", type=float, default=0.05)
+    p.add_argument("--wind-sd", type=float, default=15, help="simulated wind-direction error (deg, sd)")
     a = p.parse_args()
     os.makedirs(a.out, exist_ok=True)
     torch.manual_seed(0)
@@ -132,8 +141,9 @@ def main():
     print(f"sites {len(sites)} (train {len(train_sites)}, val {len(val_sites)}); maps train {len(tr)}, val {len(va)}", flush=True)
 
     amp = (a.amp_min, a.amp_max)
-    Xtr, ytr, _, _ = build(tr, a.n_train, 2, amp)
-    Xva, yva, ava, kva = build(va, a.n_val, 3, amp)
+    cfg = dict(tol=a.tol, gap=a.gap, sigma0_min=a.sigma0_min, spread_min=a.spread_min, wind_sd=a.wind_sd)
+    Xtr, ytr, _, _ = build(tr, a.n_train, 2, amp, cfg)
+    Xva, yva, ava, kva = build(va, a.n_val, 3, amp, cfg)
     print("samples", Xtr.shape, Xva.shape, flush=True)
 
     model = PlumeNet()
@@ -170,7 +180,7 @@ def main():
     thr = float(np.quantile(neg, 0.99))
     rule = rule_flags(Xva)
     bins = [0.01, 0.02, 0.04, 0.08, 0.12]
-    rep = {"threshold_1pct": thr, "n_val": int(len(yva)), "val_sites": val_sites, "bins": []}
+    rep = {"threshold_1pct": thr, "config": cfg, "n_val": int(len(yva)), "val_sites": val_sites, "bins": []}
     for lo, hi in zip(bins[:-1], bins[1:]):
         m = (yva == 1) & (ava >= lo) & (ava < hi)
         rep["bins"].append({"amp": [lo, hi], "n": int(m.sum()), "cnn": float(np.mean(pv[m] > thr)),
